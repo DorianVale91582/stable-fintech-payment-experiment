@@ -1,0 +1,20 @@
+{
+  "name": "stable-fintech-payment-experiment",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/payment_route.ts",
+    "demo": "tsx src/run_payment_demo.ts",
+    "test": "tsx --test test/payment_experiment.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
