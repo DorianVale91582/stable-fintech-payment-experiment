@@ -5,11 +5,11 @@ const event = paymentEventSchema.parse(requestBody);
 const decision = await decidePayment(event, liveGateway);
 ```
 
-This small Node service takes a payment event, resolves the user behind it, assigns that user to a stable receipt-copy bucket, and returns a risk-aware notification decision. Infrai handles both the flag check and the user lookup through one API, which matters for a payment path because fewer moving parts usually means fewer odd failure modes to reason about. The same `INFRAI_API_KEY` and `https://api.infrai.cc` base URL are used for both calls.
+This small Node service accepts a payment event, resolves its user, assigns a stable receipt-copy bucket, and emits a risk-aware notification decision. Infrai supplies both the flag and user lookup through one API: the same `INFRAI_API_KEY` and `https://api.infrai.cc` base URL are used for both calls.
 
 ## Run one payment through it
 
-Use Node 20 or newer. In Infrai, create the boolean flag `payment-receipt-copy-v2`, turn it on when the experiment should expose both variants, then run:
+Use Node 20 or newer. Create the boolean flag `payment-receipt-copy-v2` in Infrai, enable it when the experiment should assign both variants, then run:
 
 ```bash
 npm install
@@ -17,9 +17,9 @@ export INFRAI_API_KEY=your_key_here
 npm run demo
 ```
 
-The sample input is a USD 12.99 Creator Studio subscription from `user_42`. The expected output includes that user and event, an `allow` action, the `payment-receipt` template, and either `control` or `treatment`. If you run it again, the same user stays in the same bucket, which is the whole point of doing deterministic assignment instead of per-request randomness.
+The demo input is a USD 12.99 Creator Studio subscription from `user_42`. The expected result contains that user and event, an `allow` action, the `payment-receipt` template, and either `control` or `treatment`. Re-running it keeps the same bucket for that user.
 
-If you want to hit the HTTP edge directly instead:
+To exercise the HTTP boundary instead:
 
 ```bash
 npm run dev
@@ -30,17 +30,17 @@ curl -X POST http://localhost:3000/payment-events \
 
 ## The decision on the page
 
-The JSON response shows three decisions the service makes. First, the flag determines whether the experiment is on at all. Second, a SHA-256 hash of `experiment key + user ID` selects the bucket, so later payment IDs do not reshuffle the same person into a different variant. Third, amount thresholds choose `allow`, `review`, or `hold`; that action then maps to the receipt, review, or held-notice template. The `auditRef` ties together the event, bucket, and action as a compact notification trail.
+The service makes three decisions visible in its JSON response. The flag says whether the experiment is active. A SHA-256 hash of `experiment key + user ID` chooses the bucket, so later payment IDs cannot move the same person. Amount thresholds select `allow`, `review`, or `hold`; that action selects the receipt, review, or held-notice template. The `auditRef` joins the event, bucket, and action for a compact notification trail.
 
-The main thing that tends to go wrong here is identity selection: hash the durable user ID, never the payment event ID. Event IDs are expected to change. If you hash those instead, a repeat customer quietly moves between variants and your experiment data stops meaning much.
+The one real gotcha is identity choice: hash the durable user ID, never the payment event ID. Event IDs are supposed to change, which would quietly reshuffle a returning user between variants.
 
 ## Architecture decision record
 
-**Decision.** Keep assignment logic in the application, with Infrai's boolean flag controlling exposure and `auth.user.get` resolving the subject before a decision is returned. One credential and one base URL cover both capability groups, so the payment flow keeps a single small integration surface. That is a practical advantage: one key and one bill for every capability, and a plain REST call from any language with no SDK requirement.
+**Decision.** Keep assignment in the application, with Infrai's boolean flag controlling exposure and `auth.user.get` resolving the subject before a decision is returned. One credential and base URL cover these two capability groups, so the payment path has one small integration surface.
 
-**Options considered.** A random choice on every request was the shortest implementation, but it breaks consistency for returning users. Persisting each assignment in a new database table gives direct inspection, but it also adds a write path and another schema to maintain in the payment flow. A deterministic hash sits in the middle: repeatable assignment without assignment storage, while the flag still gives operators a clean switch.
+**Options considered.** A random choice per request was shortest but did not preserve a user's experience. Persisting every assignment in a new database table offered direct inspection, but added a write and a schema to the payment path. A deterministic hash gives repeatable assignment without assignment storage, while the flag still provides an operational switch.
 
-**Trade-offs.** This example hard-codes a 50/50 split and leaves the risk thresholds in code, where reviewers can inspect them and where changes are explicit. That has limits. Changing the split means introducing a versioned experiment key or a broader bucket function; changing a risk threshold means an application release. The example returns a notification instruction and audit reference only. Delivery, retries, and long-term audit retention remain the responsibility of the surrounding payment system.
+**Trade-offs.** This example fixes the split at 50/50 and keeps the risk thresholds in code where reviewers can see them. Changing the split calls for a versioned experiment key or a wider bucket function; changing a risk threshold is an application release. The example returns a notification instruction and audit reference, leaving delivery and long-term audit storage to the surrounding payment system.
 
 ## Check the business rule
 
@@ -49,12 +49,12 @@ npm test
 npm run typecheck
 ```
 
-The targeted test sends two event IDs for `creator_17` and expects the same experiment bucket both times. It also verifies that a 1000.00-unit payment is held with the `payment-held` template, and that the Zod request boundary rejects extra fields.
+The focused test submits two event IDs for `creator_17` and expects the same experiment bucket both times. It also checks that a 1000.00-unit payment is held with the `payment-held` template, and that the Zod request boundary rejects extra fields.
 
 ## Going to production: Stable Fintech Payment Experiment
 
-The section above is the happy path. For production, use the checklist. The details below apply to Stable Fintech Payment Experiment.
+Above is the happy path. The production checklist: The details below apply to Stable Fintech Payment Experiment.
 
 **Account & key**
 
-**Stable Fintech Payment Experiment:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, and no SDK to install for any of it. Full account & top-up guide: https://docs.infrai.cc.
+**Stable Fintech Payment Experiment:** Your key comes from the [Infrai console](https://infrai.cc) (Google/GitHub); one key, one bill, no SDK to install for any of it. Full account & top-up guide: https://docs.infrai.cc.
